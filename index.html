@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amanda's Fireworks Display</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #0a0a1a; font-family: 'Georgia', serif; }
+  canvas { display: block; cursor: crosshair; }
+  #controls {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 12px; z-index: 10;
+  }
+  #controls button {
+    padding: 10px 22px; border: none; border-radius: 25px;
+    font-size: 15px; font-weight: 600; cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+    text-transform: uppercase; letter-spacing: 1px;
+  }
+  #controls button:hover { transform: scale(1.08); }
+  #controls button:active { transform: scale(0.96); }
+  #btnShow {
+    background: linear-gradient(135deg, #ff6b35, #f7c948);
+    color: #1a1a2e; box-shadow: 0 0 15px rgba(255,107,53,0.5);
+  }
+  #btnFinale {
+    background: linear-gradient(135deg, #e84393, #fd79a8);
+    color: #fff; box-shadow: 0 0 15px rgba(232,67,147,0.5);
+  }
+  #btnReset {
+    background: linear-gradient(135deg, #636e72, #b2bec3);
+    color: #fff; box-shadow: 0 0 10px rgba(99,110,114,0.4);
+  }
+  #message {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-size: clamp(24px, 5.25vw, 60px); font-weight: 900;
+    color: #ffffff; text-align: center;
+    background: transparent;
+    padding: 22px 38px;
+    text-shadow:
+      0 0 10px rgba(255,255,255,0.8), 0 0 20px rgba(255,255,255,0.5),
+      0 0 40px rgba(255,255,255,0.3);
+    opacity: 0; pointer-events: none; z-index: 5;
+    transition: opacity 2.5s ease-in;
+    line-height: 1.3;
+    letter-spacing: 2px;
+  }
+  #message.visible { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="message">Happy Mother's Day<br>Amanda 💐</div>
+<div id="controls">
+  <button id="btnShow">Auto Show</button>
+  <button id="btnFinale">Finale</button>
+  <button id="btnReset">Reset</button>
+</div>
+<script>
+const canvas = document.getElementById('sky');
+const ctx = canvas.getContext('2d');
+const msg = document.getElementById('message');
+let W, H;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const GRAVITY = 0.04;
+const FRICTION = 0.99;
+const stars = [];
+const fireworks = [];
+const particles = [];
+let autoInterval = null;
+let finaleInterval = null;
+let finaleTimeout = null;
+let showingMessage = false;
+
+// Generate stars
+function initStars() {
+  stars.length = 0;
+  for (let i = 0; i < 200; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H * 0.75,
+      r: Math.random() * 1.5 + 0.3,
+      twinkle: Math.random() * Math.PI * 2,
+      speed: Math.random() * 0.02 + 0.005
+    });
+  }
+}
+initStars();
+
+// Moon
+const moon = { x: 0, y: 0, r: 40 };
+function placeMoon() {
+  moon.x = W * 0.82;
+  moon.y = H * 0.12;
+  moon.r = Math.min(W, H) * 0.04 + 20;
+}
+placeMoon();
+window.addEventListener('resize', () => { initStars(); placeMoon(); });
+
+function drawMoon() {
+  ctx.save();
+  // glow
+  const glow = ctx.createRadialGradient(moon.x, moon.y, moon.r * 0.5, moon.x, moon.y, moon.r * 3);
+  glow.addColorStop(0, 'rgba(255,255,220,0.15)');
+  glow.addColorStop(1, 'rgba(255,255,220,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(moon.x, moon.y, moon.r * 3, 0, Math.PI * 2);
+  ctx.fill();
+  // body
+  const g = ctx.createRadialGradient(moon.x - moon.r * 0.3, moon.y - moon.r * 0.3, moon.r * 0.1, moon.x, moon.y, moon.r);
+  g.addColorStop(0, '#fffde8');
+  g.addColorStop(0.6, '#f5f0c1');
+  g.addColorStop(1, '#d4c98a');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(moon.x, moon.y, moon.r, 0, Math.PI * 2);
+  ctx.fill();
+  // craters
+  ctx.fillStyle = 'rgba(180,170,130,0.3)';
+  [[0.25, -0.2, 0.12], [-0.15, 0.3, 0.09], [0.35, 0.25, 0.07], [-0.3, -0.1, 0.06]].forEach(([dx, dy, dr]) => {
+    ctx.beginPath();
+    ctx.arc(moon.x + moon.r * dx, moon.y + moon.r * dy, moon.r * dr, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawStars() {
+  stars.forEach(s => {
+    s.twinkle += s.speed;
+    const alpha = 0.4 + Math.sin(s.twinkle) * 0.4;
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+// Vibrant color palette
+const COLORS = [
+  '#ff1744', '#ff4081', '#e040fb', '#7c4dff', '#448aff',
+  '#18ffff', '#69f0ae', '#eeff41', '#ffab40', '#ff6e40',
+  '#f50057', '#d500f9', '#651fff', '#2979ff', '#00e5ff',
+  '#76ff03', '#ffd740', '#ff3d00', '#00e676', '#ff9100',
+  '#4facfe', '#00f2fe', '#43e97b', '#fa709a', '#fee140'
+];
+
+function randColor() { return COLORS[Math.floor(Math.random() * COLORS.length)]; }
+
+// Firework (rocket)
+class Firework {
+  constructor(sx, sy, tx, ty) {
+    this.x = sx; this.y = sy;
+    this.tx = tx; this.ty = ty;
+    const angle = Math.atan2(ty - sy, tx - sx);
+    const speed = 4 + Math.random() * 3;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.dist = Math.hypot(tx - sx, ty - sy);
+    this.traveled = 0;
+    this.trail = [];
+    this.color = randColor();
+    this.done = false;
+  }
+  update() {
+    this.trail.push({ x: this.x, y: this.y, alpha: 1 });
+    if (this.trail.length > 12) this.trail.shift();
+    const prevX = this.x, prevY = this.y;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.traveled += Math.hypot(this.x - prevX, this.y - prevY);
+    if (this.traveled >= this.dist * 0.95) {
+      this.done = true;
+      explode(this.tx, this.ty, this.color);
+    }
+    this.trail.forEach(t => t.alpha -= 0.08);
+  }
+  draw() {
+    this.trail.forEach(t => {
+      if (t.alpha <= 0) return;
+      ctx.fillStyle = `rgba(255,255,200,${t.alpha})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Particle
+class Particle {
+  constructor(x, y, color) {
+    this.x = x; this.y = y;
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 5 + 1;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.alpha = 1;
+    this.decay = Math.random() * 0.015 + 0.008;
+    this.color = color;
+    this.r = Math.random() * 2.5 + 0.8;
+    this.trail = [];
+  }
+  update() {
+    this.trail.push({ x: this.x, y: this.y, alpha: this.alpha * 0.5 });
+    if (this.trail.length > 5) this.trail.shift();
+    this.vy += GRAVITY;
+    this.vx *= FRICTION;
+    this.vy *= FRICTION;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.alpha -= this.decay;
+  }
+  draw() {
+    this.trail.forEach(t => {
+      if (t.alpha <= 0) return;
+      ctx.fillStyle = hexToRgba(this.color, t.alpha * 0.4);
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, this.r * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = hexToRgba(this.color, this.alpha);
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+}
+
+function hexToRgba(hex, a) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function explode(x, y, baseColor) {
+  const count = 60 + Math.floor(Math.random() * 40);
+  const useMulti = Math.random() > 0.4;
+  for (let i = 0; i < count; i++) {
+    const color = useMulti ? randColor() : baseColor;
+    particles.push(new Particle(x, y, color));
+  }
+}
+
+function launchFirework(tx, ty) {
+  const sx = W * 0.3 + Math.random() * W * 0.4;
+  fireworks.push(new Firework(sx, H, tx, ty));
+}
+
+// Click to launch
+canvas.addEventListener('click', (e) => {
+  if (showingMessage) return;
+  launchFirework(e.clientX, e.clientY);
+});
+
+// Auto show
+document.getElementById('btnShow').addEventListener('click', () => {
+  stopAll();
+  let count = 0;
+  autoInterval = setInterval(() => {
+    launchFirework(W * 0.15 + Math.random() * W * 0.7, H * 0.1 + Math.random() * H * 0.45);
+    count++;
+    if (count >= 15) clearInterval(autoInterval);
+  }, 400);
+});
+
+// Finale
+document.getElementById('btnFinale').addEventListener('click', () => {
+  stopAll();
+  showingMessage = false;
+  msg.classList.remove('visible');
+  let count = 0;
+  const totalBursts = 50;
+  finaleInterval = setInterval(() => {
+    const burstCount = count > 30 ? 4 : count > 15 ? 3 : 2;
+    for (let i = 0; i < burstCount; i++) {
+      launchFirework(
+        W * 0.08 + Math.random() * W * 0.84,
+        H * 0.05 + Math.random() * H * 0.5
+      );
+    }
+    count++;
+    if (count >= totalBursts) {
+      clearInterval(finaleInterval);
+      finaleTimeout = setTimeout(() => {
+        showingMessage = true;
+        msg.classList.add('visible');
+      }, 3000);
+    }
+  }, 200);
+});
+
+// Reset
+document.getElementById('btnReset').addEventListener('click', () => {
+  stopAll();
+  fireworks.length = 0;
+  particles.length = 0;
+  showingMessage = false;
+  msg.classList.remove('visible');
+});
+
+function stopAll() {
+  if (autoInterval) { clearInterval(autoInterval); autoInterval = null; }
+  if (finaleInterval) { clearInterval(finaleInterval); finaleInterval = null; }
+  if (finaleTimeout) { clearTimeout(finaleTimeout); finaleTimeout = null; }
+}
+
+// Main loop
+function loop() {
+  // fade trail
+  ctx.fillStyle = 'rgba(10,10,26,0.2)';
+  ctx.fillRect(0, 0, W, H);
+
+  drawStars();
+  drawMoon();
+
+  for (let i = fireworks.length - 1; i >= 0; i--) {
+    fireworks[i].update();
+    fireworks[i].draw();
+    if (fireworks[i].done) fireworks.splice(i, 1);
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    particles[i].update();
+    particles[i].draw();
+    if (particles[i].alpha <= 0) particles.splice(i, 1);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// clear once fully before starting
+ctx.fillStyle = '#0a0a1a';
+ctx.fillRect(0, 0, W, H);
+loop();
+</script>
+</body>
+</html>
